@@ -24,3 +24,15 @@ def get_type_from_api(type_name):
 
 def get_evolution_chain_from_api(chain_id):
     return call_api(f"evolution-chain/{chain_id}")
+
+
+def get_attack_from_api(attack_id):
+    return call_api(f"move/{attack_id}")
+
+
+def get_item_from_api(item_name):
+    return call_api(f"item/{item_name}")
+
+
+def get_item_category_from_api(category_id):
+    return call_api(f"item-category/{category_id}")

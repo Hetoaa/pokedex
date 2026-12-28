@@ -4,6 +4,12 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from core.security import verify_token
 from db.database import get_connection
+from repositories.attack_repository import (
+    get_attack_by_id,
+    get_attacks_by_pokemon,
+    get_pokemons_by_attack,
+)
+from repositories.ball_repository import get_all_balls
 from repositories.pokemon_repository import (
     get_pokemon_by_number,
     get_all_pokemons,
@@ -11,7 +17,10 @@ from repositories.pokemon_repository import (
     get_heaviest,
     get_highest_number,
 )
+from schemas.attack import Attack
+from schemas.ball import Ball
 from schemas.pokemon import Pokemon, PokemonEvolution
+from services.ball_service import scan_balls
 from services.pokemon_service import (
     scan_pokemon,
     get_all_evolutions,
@@ -65,6 +74,29 @@ def getEvolutions(number: int, connexion=Depends(get_connection)):
     if get_pokemon_by_number(connexion, number) is None:
         raise HTTPException(status_code=404, detail="Pokémon non enregistré dans le Pokédex")
     return get_all_evolutions(connexion, number)
+
+@app.get("/pokemons/{number}/attacks", response_model=List[Attack])
+def getAttacks(number: int, connexion=Depends(get_connection)):
+    if get_pokemon_by_number(connexion, number) is None:
+        raise HTTPException(status_code=404, detail="Pokémon non enregistré dans le Pokédex")
+    return get_attacks_by_pokemon(connexion, number)
+
+@app.get("/attacks/{attack_id}/pokemons", response_model=List[Pokemon])
+def getAttackPokemons(attack_id: int, connexion=Depends(get_connection)):
+    if get_attack_by_id(connexion, attack_id) is None:
+        raise HTTPException(status_code=404, detail="Attaque non enregistrée")
+    return get_pokemons_by_attack(connexion, attack_id)
+
+@app.get("/balls/scan", response_model=List[Ball])
+def scanBalls(connexion=Depends(get_connection)):
+    try:
+        return scan_balls(connexion)
+    except requests.RequestException:
+        raise HTTPException(status_code=502, detail="PokéAPI indisponible")
+
+@app.get("/balls", response_model=List[Ball])
+def getBalls(connexion=Depends(get_connection)):
+    return get_all_balls(connexion)
 
 @app.get("/stats")
 def getStats(connexion=Depends(get_connection)):

@@ -3,10 +3,13 @@ from clients.pokeapi import (
     get_species_from_api,
     get_type_from_api,
     get_evolution_chain_from_api,
+    get_attack_from_api,
 )
+from repositories.attack_repository import get_attack_by_id, save_attack, save_pokemon_attack
 from repositories.evolution_repository import save_evolution, get_pokemon_before, get_pokemon_after
 from repositories.pokemon_repository import get_pokemon_by_number, save_pokemon
 from repositories.type_repository import get_type_by_name, save_type
+from schemas.attack import Attack
 from schemas.pokemon import Pokemon, PokemonType
 
 MAX_POKEMON = 151 
@@ -75,6 +78,31 @@ def get_all_evolutions(connexion, number):
         before = get_pokemon_before(connexion, number)
     return get_evolutions(connexion, number)
 
+def get_new_attacks(connexion, moves):
+    new_attacks = []
+    for move in moves:
+        attack_id = get_number_url(move["move"]["url"])
+        if get_attack_by_id(connexion, attack_id) is None:
+            new_attacks.append(get_attack_from_api(attack_id))
+    return new_attacks
+
+def add_attacks(connexion, number, moves, new_attacks):
+    for data in new_attacks:
+        attack = Attack(
+            id=data["id"],
+            name=data["name"],
+            name_fr=get_name_fr(data["names"], data["name"]),
+            type=get_type_fr(connexion, data["type"]["name"]),
+            power=data["power"],
+            accuracy=data["accuracy"],
+            pp=data["pp"],
+        )
+        save_attack(connexion, attack.model_dump())
+
+    for move in moves:
+        attack_id = get_number_url(move["move"]["url"])
+        save_pokemon_attack(connexion, number, attack_id)
+
 def scan_pokemon(connexion, number):
     if not 1 <= number <= MAX_POKEMON:
         raise PokemonInexistant()
@@ -86,6 +114,7 @@ def scan_pokemon(connexion, number):
     species = get_species_from_api(number)
     chain_id = get_number_url(species["evolution_chain"]["url"])
     data_evolution = get_evolution_chain_from_api(chain_id)
+    new_attacks = get_new_attacks(connexion, data["moves"])
 
     pokemon = Pokemon(
         number=data["id"],
@@ -100,4 +129,5 @@ def scan_pokemon(connexion, number):
 
     save_pokemon(connexion, pokemon.model_dump())
     add_evolutions(connexion, data_evolution["chain"])
+    add_attacks(connexion, number, data["moves"], new_attacks)
     return pokemon
