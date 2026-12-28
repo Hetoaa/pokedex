@@ -1,6 +1,8 @@
 import sqlite3
 
-connection = sqlite3.connect("pokedex.db")
+from db.database import DB_PATH
+
+connection = sqlite3.connect(DB_PATH)
 cursor = connection.cursor()
 
 cursor.execute("""
@@ -15,6 +17,23 @@ CREATE TABLE IF NOT EXISTS pokemon (
     evolves_from_number INTEGER
 )
 """)
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS pokemon_types (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_fr TEXT NOT NULL
+)
+""")
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS pokemon_evolutions (
+    from_number INTEGER NOT NULL,
+    to_number INTEGER NOT NULL,
+    PRIMARY KEY (from_number, to_number)
+)
+""")
+
 
 connection.commit()
 connection.close()

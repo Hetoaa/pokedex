@@ -1,56 +1,132 @@
+from typing import List, Optional
 import requests
 from fastapi import FastAPI, HTTPException, Depends
-from clients.pokeapi import get_pokemon_from_api
+from fastapi.middleware.cors import CORSMiddleware
+from core.security import verify_token
 from db.database import get_connection
-from repositories.pokemon_repository import save_pokemon
+from repositories.pokemon_repository import (
+    get_pokemon_by_number,
+    get_all_pokemons,
+    get_tallest,
+    get_heaviest,
+    get_highest_number,
+)
+from schemas.pokemon import Pokemon, PokemonEvolution
+from services.pokemon_service import (
+    scan_pokemon,
+    get_all_evolutions,
+    PokemonDejaScanne,
+    PokemonInexistant,
+)
 
 app = FastAPI()
 
-#Fonction GET Health qui permet d'avoir le status de l'API
 
-@app.get("/health") 
-def getHealth ():
-    return{"status":"ok"}
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-#Fonction GET Pokemon qui permet de trouver un pokemon en fonction de son numéro "ID"
+@app.get("/health")
+def getHealth():
+    return {"status": "ok"}
 
-@app.get("/pokemons/{number}")
-def getPokemon(number: int):
-    url = f"https://pokeapi.co/api/v2/pokemon/{number}"     #On vient pointer sur l'url avec le numéro choisit sur Postman
-    response = requests.get(url)        #On vient stocker toutes les données dans la variable "response"
-    
-    if response.status_code != 200:
-        raise HTTPException(status_code=404, detail="Pokémon introuvable")
+@app.get("/pokemons", response_model=List[Pokemon])
+def getPokemons(connexion=Depends(get_connection)):
+    return get_all_pokemons(connexion)
 
-    data = response.json()              #On vient transformer les données en format json
-    return {
-        "number": data["id"],           #On regarder l'id égal à celui choisit dans Postman
-        "name": data["name"],           #Le nom en anglais
-        "height": data["height"],       #La taille
-        "weight": data["weight"],       #Le poids
-    }
 
-#Fonction GET Scan qui récupère un seul pokemon sur PokéAPI et l'enregistre dans la db
+@app.get("/pokemons/{number}", response_model=Pokemon)
+def getPokemon(number: int, connexion=Depends(get_connection)):
+    pokemon = get_pokemon_by_number(connexion, number)
+    if pokemon is None:
+        raise HTTPException(status_code=404, detail="Pokémon non enregistré dans le Pokédex")
+    return pokemon
 
-@app.get("/pokemons/{number}/scan")
+@app.get("/pokemons/{number}/scan", response_model=Pokemon, dependencies=[Depends(verify_token)])
 def scanPokemon(number: int, connexion=Depends(get_connection)):
     try:
-        data = get_pokemon_from_api(number)
-    except requests.HTTPError:
-        raise HTTPException(status_code=404, detail="Pokémon introuvable")
+        return scan_pokemon(connexion, number)
+    except PokemonDejaScanne:
+        raise HTTPException(status_code=404, detail="Pokémon déjà enregistré dans le Pokédex")
+    except PokemonInexistant:
+        raise HTTPException(status_code=404, detail="Pokémon introuvable (numéros 1 à 151)")
+    except requests.HTTPError as error:
+        if error.response is not None and error.response.status_code == 404:
+            raise HTTPException(status_code=404, detail="Pokémon introuvable sur PokéAPI")
+        raise HTTPException(status_code=502, detail="Erreur de PokéAPI")
     except requests.RequestException:
         raise HTTPException(status_code=502, detail="PokéAPI indisponible")
 
-    pokemon = {
-        "number": data["id"],
-        "name": data["name"],
-        "name_fr": data["name"],
-        "types": [t["type"]["name"] for t in data["types"]],
-        "image_url": data["sprites"]["front_default"],
-        "height": data["height"] * 10,
-        "weight": data["weight"] * 100,
-        "evolves_from_number": None,
+@app.get("/pokemons/{number}/evolutions", response_model=PokemonEvolution)
+def getEvolutions(number: int, connexion=Depends(get_connection)):
+    if get_pokemon_by_number(connexion, number) is None:
+        raise HTTPException(status_code=404, detail="Pokémon non enregistré dans le Pokédex")
+    return get_all_evolutions(connexion, number)
+
+@app.get("/stats")
+def getStats(connexion=Depends(get_connection)):
+    pokemon_number = len(get_all_pokemons(connexion))
+    pokemon_unknown = 151 - pokemon_number
+    pokemon_pourcentage = round((pokemon_number / 151) * 100, 1)
+    return {
+        "discovered": pokemon_number,
+        "remaining": pokemon_unknown,
+        "completion_percentage": pokemon_pourcentage
     }
 
-    save_pokemon(connexion, pokemon)
-    return pokemon
+@app.get("/stats/types")
+def getStats_types(connexion=Depends(get_connection)):
+    pokemons = get_all_pokemons(connexion)
+    types_count = {}
+    for pokemon in pokemons:
+        for type in pokemon.types:
+            if type not in types_count:
+                types_count[type] = 0
+            types_count[type] += 1
+    return types_count
+
+@app.get("/stats/records")
+def getStats_records(connexion=Depends(get_connection)):
+    return {
+        "tallest": get_tallest(connexion),
+        "heaviest": get_heaviest(connexion),
+        "highest_number": get_highest_number(connexion)
+    }
+
+@app.get("/search")
+def searchPokemons(name: Optional[str] = None,
+                   type: Optional[str] = None,
+                   min_height: Optional[int] = None,
+                   max_height: Optional[int] = None,
+                   min_weight: Optional[float] = None,
+                   max_weight: Optional[float] = None,
+                   connexion=Depends(get_connection)):
+
+    pokemons = get_all_pokemons(connexion)
+    if name:
+        pokemons = [p for p in pokemons if name.lower() in p.name_fr.lower()]
+    if type:
+        pokemons = [p for p in pokemons if type in p.types]
+    if min_height is not None:
+        pokemons = [p for p in pokemons if p.height >= min_height]
+    if max_height is not None:
+        pokemons = [p for p in pokemons if p.height <= max_height]
+    #kg en g
+    if min_weight is not None:
+        pokemons = [p for p in pokemons if p.weight >= min_weight * 1000]
+    if max_weight is not None:
+        pokemons = [p for p in pokemons if p.weight <= max_weight * 1000]
+
+    results = []
+    for p in pokemons:
+        results.append({
+            "number": p.number,
+            "name_fr": p.name_fr,
+            "types": p.types,
+            "height": p.height,
+            "weight": p.weight
+        })
+    return {"count": len(results), "results": results}
