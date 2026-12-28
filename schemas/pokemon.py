@@ -1,7 +1,6 @@
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel
 
-#Modèle Pydantic pour données Pokémon
 
 class Pokemon(BaseModel):
     number: int
@@ -9,7 +8,16 @@ class Pokemon(BaseModel):
     name_fr: str
     types: List[str]
     image_url: str
-    heigth: int
-    weigth: int
-    evolves_from_number: int | None
+    height: int                         #En centimètres
+    weight: int                         #En grammes
+    evolves_from_number: Optional[int] = None
 
+class PokemonType(BaseModel):
+    id: int
+    name: str
+    name_fr: str
+
+class PokemonEvolution(BaseModel):
+    number: int
+    name: str
+    evolutions: List["PokemonEvolution"]
